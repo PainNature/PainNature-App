@@ -252,7 +252,7 @@ let tousFormats = [];
 let toutesVariantes = [];
 let planJour = {};
 let selectionImpression = {};
-let metierFiltre = null; // null = tous les métiers affichés
+let metierFiltre = 'B'; // Boulangerie par défaut au chargement
 let recetteIngredientsCache = {};
 
 function fmt(n){ return Math.round(n).toLocaleString('fr-FR'); }
@@ -738,11 +738,13 @@ async function renderLevains() {
   if (error || !data || data.length === 0) { grid.innerHTML = ''; return; }
 
   const classes = { liquide: 'lh-liq', liquide_engrain: 'lh-eng', dur: 'lh-dur' };
+  const farines = { liquide: 'T65 bio', liquide_engrain: 'engrain bio', dur: 'T65 bio' };
 
   grid.innerHTML = data.map(l => {
+    const nomFarine = farines[l.type] || 'T65 bio';
     const rows = `
       <div class="levain-row lr-souche"><span class="lr-name">Souche</span><span class="lr-val">${fmt(l.souche_g)} g</span></div>
-      <div class="levain-row"><span class="lr-name">Farine rafraîchi</span><span class="lr-val">${fmt(l.total_farine_g)} g</span></div>
+      <div class="levain-row"><span class="lr-name">Farine ${nomFarine}</span><span class="lr-val">${fmt(l.total_farine_g)} g</span></div>
       <div class="levain-row"><span class="lr-name">Eau rafraîchi</span><span class="lr-val">${fmt(l.total_eau_g)} g</span></div>
     `;
     return `
