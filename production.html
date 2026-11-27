@@ -64,7 +64,68 @@ main{max-width:1200px; margin:0 auto; padding:.75rem 1rem 3rem;}
 
 .recipe-section-title{font-family:var(--mono); font-size:9px; letter-spacing:.1em; text-transform:uppercase; color:#555; font-weight:700; padding-bottom:4px; margin:.75rem 0 .4rem; border-bottom:2px solid var(--border-strong);}
 .recipe-row{display:grid; grid-template-columns:1fr 1fr; gap:.5rem; margin-bottom:.4rem;}
-@media (max-width:700px){.recipe-row{grid-template-columns:1fr;}}
+/* ── Tablette (≤900px) ── */
+@media (max-width:900px){
+  .topbar-right{gap:4px;}
+  .btn-tab{padding:5px 9px; font-size:11px;}
+  .levains-grid{grid-template-columns:repeat(3,1fr);}
+  .recipe-row{grid-template-columns:1fr 1fr;}
+  .filtre-metier-btn{min-width:90px; font-size:11px; padding:8px 8px;}
+}
+
+/* ── Mobile (≤640px) ── */
+@media (max-width:640px){
+  body{font-size:14px;}
+  main{padding:.5rem .6rem 4rem;}
+
+  /* Topbar : empile en 2 lignes max */
+  .topbar{padding:6px .75rem; row-gap:6px;}
+  .topbar .marque{font-size:14px;}
+  .topbar-right{gap:4px; justify-content:flex-start; width:100%;}
+  .btn-tab{padding:6px 10px; font-size:12px; border-radius:var(--r);}
+  .date-input{font-size:13px; padding:5px 8px;}
+
+  /* Filtres métier */
+  .filtre-metier-bar{gap:5px;}
+  .filtre-metier-btn{min-width:80px; font-size:12px; padding:9px 6px;}
+
+  /* Levains : 1 colonne */
+  .levains-grid{grid-template-columns:1fr;}
+  .levain-head{font-size:14px; padding:8px 12px;}
+  .levain-row{font-size:13px; padding:5px 12px;}
+  .lh-total{font-size:15px;}
+  .lr-souche .lr-val{font-size:15px;}
+
+  /* Totaux */
+  .qtotals{grid-template-columns:repeat(auto-fit,minmax(90px,1fr)); gap:5px;}
+  .qtot .qv{font-size:20px;}
+
+  /* Recettes : 1 colonne */
+  .recipe-row{grid-template-columns:1fr;}
+
+  /* Carte recette — agrandir les zones touch */
+  .rhead{padding:8px 10px;}
+  .rname{font-size:14px;}
+  .rcontrols{gap:8px;}
+  .cg label{font-size:11px;}
+  .cg input[type=number]{width:60px; font-size:14px; padding:4px 6px;}
+  .sportif-cg{padding-left:8px;}
+
+  /* Méta */
+  .rmeta{font-size:11px; gap:.5rem; padding:5px 10px;}
+
+  /* Tableau ingrédients */
+  .itable{font-size:12px;}
+  .itable th{font-size:9px; padding:4px 8px;}
+  .itable td{padding:5px 8px;}
+  .itable .td-base{font-size:11px;}
+  .itable .td-jour{font-size:13px;}
+  .itable .tr-total .td-jour strong{font-size:14px;}
+
+  /* Barre d'actions print */
+  #print-select-bar{flex-wrap:wrap; gap:6px;}
+  .btn-action{font-size:12px; padding:7px 12px;}
+}
 
 .rcard{background:var(--surface); border:2px solid var(--border-strong); border-radius:var(--r-lg); overflow:hidden;}
 .rcard.print-off{opacity:.4;}
