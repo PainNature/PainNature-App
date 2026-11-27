@@ -553,6 +553,14 @@ function renderCarteRecette(recette) {
       <div class="rmeta" style="background:#fbfaf8; font-size:9px;">
         ${res.formats.map(f => `<span class="mi"><span class="mk">${f.label} </span><span class="mv">${fmt(f.poids_g)}${f.poids_cuit_g ? ' → ' + fmt(f.poids_cuit_g) : ''} g</span></span>`).join('')}
       </div>` : ''}
+      ${res.variantes.length > 0 ? `
+      <div class="rmeta rmeta-variantes" style="background:#fbfaf8; font-size:9px;">
+        ${res.variantes.map(v => {
+          const pateParPiece = v.poids_piece_g / (1 + (v.ratio_ajout_pct || 0) / 100);
+          const ajoutParPiece = v.poids_piece_g - pateParPiece;
+          return `<span class="mi"><span class="mk">${v.nom} </span><span class="mv">${fmt(pateParPiece)} g pâte${ajoutParPiece > 0 ? ' + ' + fmt(ajoutParPiece) + ' g ajout' : ''} = ${fmt(v.poids_piece_g)} g/pce</span></span>`;
+        }).join('')}
+      </div>` : ''}
       <table class="itable">
         <thead><tr><th>Ingrédient</th><th>Base</th><th>Jour</th></tr></thead>
         <tbody>${lignesHtml}</tbody>
