@@ -447,7 +447,7 @@ async function chargerCatalogueProduits() {
   toutesVariantesCatalogue = vars || [];
 
   // Labels métiers et familles
-  const labelsMetierGroupe = { B: 'Boulangerie', V: 'Viennoiserie', GV: 'Gâteaux de voyage', P: 'Pâtisserie' };
+  const labelsMetierGroupe = { B: 'Boulangerie', V: 'Viennoiserie', GV: 'Gâteaux de voyage', P: 'Pâtisserie', T: 'Traiteur' };
   const labelsFamilleGroupe = {
     baguettes: 'Baguettes',
     bles_levain: 'Blés au levain',
@@ -483,9 +483,10 @@ async function chargerCatalogueProduits() {
       (produitsCommerciaux[r.nom] = produitsCommerciaux[r.nom] || []).push(r);
       return;
     }
-    const metierLabel = labelsMetierGroupe[r.metier] || r.metier;
+    const metierLabel = labelsMetierGroupe[r.metier] || r.metier || 'Autres produits';
     // Viennoiserie : toujours regroupée sans sous-famille
-    const cle = r.metier === 'V' ? 'Viennoiserie' : (r.famille ? `${metierLabel} — ${labelsFamilleGroupe[r.famille]}` : metierLabel);
+    const familleLabel = r.famille ? (labelsFamilleGroupe[r.famille] || r.famille) : null;
+    const cle = r.metier === 'V' ? 'Viennoiserie' : (familleLabel ? `${metierLabel} — ${familleLabel}` : metierLabel);
     (groupes[cle] = groupes[cle] || []).push(r);
   });
 
@@ -513,6 +514,14 @@ async function chargerCatalogueProduits() {
     (optsProdComm ? `<optgroup label="Pâtisserie">${optsProdComm}</optgroup>` : '');
 }
 
+function libelleFormat(f) {
+  const memeRecette = tousFormatsCatalogue.filter(x => x.recette_id === f.recette_id);
+  const poids = f.poids_cuit_g ? `${Math.round(f.poids_cuit_g)}g` : null;
+  const doublon = poids && memeRecette.filter(x => x.poids_cuit_g && Math.round(x.poids_cuit_g) === Math.round(f.poids_cuit_g)).length > 1;
+  if (!poids || doublon) return f.label || (f.poids_g ? `${Math.round(f.poids_g)}g` : 'Format');
+  return poids;
+}
+
 function majOptionsFormatVariante() {
   const valeur = document.getElementById('prod-recette').value;
   const selectFV = document.getElementById('prod-format-variante');
@@ -529,17 +538,11 @@ function majOptionsFormatVariante() {
   const variantes = toutesVariantesCatalogue.filter(v => v.recette_id === recetteId);
 
   if (formats.length > 0 && variantes.length === 0) {
-    selectFV.innerHTML = formats.map(f => {
-      const labelAffiche = f.poids_cuit_g ? `${Math.round(f.poids_cuit_g)}g` : f.label;
-      return `<option value="format:${f.id}">${labelAffiche}</option>`;
-    }).join('');
+    selectFV.innerHTML = formats.map(f => `<option value="format:${f.id}">${libelleFormat(f)}</option>`).join('');
     selectFV.style.display = '';
   } else if (formats.length > 0 && variantes.length > 0) {
     // Recette avec formats ET variantes (ex: Galet + Galet d'automne)
-    const optsFormats = formats.map(f => {
-      const labelAffiche = f.poids_cuit_g ? `${Math.round(f.poids_cuit_g)}g` : f.label;
-      return `<option value="format:${f.id}">${labelAffiche}</option>`;
-    }).join('');
+    const optsFormats = formats.map(f => `<option value="format:${f.id}">${libelleFormat(f)}</option>`).join('');
     const optsVariantes = variantes.map(v => `<option value="variante:${v.id}">${v.nom}</option>`).join('');
     selectFV.innerHTML = optsFormats + optsVariantes;
     selectFV.style.display = '';
@@ -576,8 +579,11 @@ function ajouterLigneProduit() {
         libelle: `${nomCommercial} — ${rec?.nom || recetteId}`
       });
     });
-    renderLignesProduits();
+    document.getElementById('prod-recette').value = '';
+    document.getElementById('prod-format-variante').innerHTML = '';
+    document.getElementById('prod-format-variante').style.display = 'none';
     document.getElementById('prod-quantite').value = '';
+    renderLignesProduitsAjoutees();
     return;
   }
 
@@ -951,7 +957,7 @@ function construireLibelleLigne(recetteId, formatId, varianteId, quantite, quant
   let labelFV = '';
   if (formatId) {
     const f = tousFormatsCatalogue.find(f => f.id === formatId);
-    labelFV = ' — ' + (f?.poids_cuit_g ? `${Math.round(f.poids_cuit_g)}g` : f?.label);
+    labelFV = ' — ' + (f ? libelleFormat(f) : '');
   } else if (varianteId) {
     labelFV = ' — ' + (toutesVariantesCatalogue.find(v => v.id === varianteId)?.nom || '');
   }
