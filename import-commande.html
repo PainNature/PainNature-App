@@ -183,6 +183,69 @@ let profilCourant = null;
 let mapping = {};           // commandes Colibri
 let mappingLivraison = {};  // livraison fournisseurs
 let toutesRecettes = [];
+let tousFormats = [];
+let toutesVariantes = [];
+let colonneFormatMapping = true; // false tant que la colonne format_id n'existe pas en base
+
+// Charge les correspondances code article → produit. Si la colonne
+// format_id n'a pas encore été ajoutée en base, on retombe sur l'ancienne
+// requête pour que l'import continue de fonctionner.
+async function chargerMappingCommandes() {
+  const res = await sb.from('mapping_produits_fournisseur')
+    .select('code_article_externe, recette_id, format_id, variante_id, recettes(nom)').eq('actif', true);
+  if (!res.error) return res;
+  colonneFormatMapping = false;
+  console.warn('Colonne format_id absente de mapping_produits_fournisseur :', res.error.message);
+  return sb.from('mapping_produits_fournisseur')
+    .select('code_article_externe, recette_id, variante_id, recettes(nom)').eq('actif', true);
+}
+
+// Libellé complet d'un format : nom + poids, avec 🏃 pour les formats
+// spéciaux (sportif), pour distinguer ex. « petit » et « grand » sportif.
+function libelleFormat(f) {
+  const poids = f.poids_cuit_g || f.poids_g;
+  const label = f.label || '';
+  // On n'ajoute le poids que si le libellé n'en contient pas déjà un
+  let avecPoids = label;
+  if (!label && poids) avecPoids = `${Math.round(poids)} g`;
+  else if (poids && !/\d/.test(label)) avecPoids = `${label} · ${Math.round(poids)} g`;
+  return (f.est_variante_speciale ? '🏃 ' : '') + avecPoids;
+}
+
+function libelleProduit(recetteId, formatId, varianteId, nomRecette) {
+  const nom = nomRecette || toutesRecettes.find(r => r.id === recetteId)?.nom || '?';
+  const f = formatId && tousFormats.find(x => x.id === formatId);
+  const v = varianteId && toutesVariantes.find(x => x.id === varianteId);
+  return nom + (f ? ` — ${libelleFormat(f)}` : '') + (v ? ` — ${v.nom}` : '');
+}
+
+// Une correspondance est complète si la recette n'a pas de formats, ou si
+// un format (ou une variante) a été précisé. Sinon la commande arriverait
+// en production sans format et ne serait pas comptée.
+function correspondanceComplete(mp) {
+  if (!mp) return false;
+  if (mp.format_id || mp.variante_id) return true;
+  return !tousFormats.some(f => f.recette_id === mp.recette_id);
+}
+
+// Options du menu d'association : une option par format / variante pour
+// les recettes qui en ont, sinon la recette seule.
+function optionsAssociation() {
+  return toutesRecettes.map(r => {
+    const fmts = tousFormats.filter(f => f.recette_id === r.id);
+    const vars = toutesVariantes.filter(v => v.recette_id === r.id);
+    if (!fmts.length && !vars.length) return `<option value="${r.id}||">${r.nom}</option>`;
+    // Recette à déclinaisons : regroupées sous son nom pour la lisibilité
+    let o = fmts.length ? '' : `<option value="${r.id}||">${r.nom} — nature</option>`;
+    o += fmts.map(f => `<option value="${r.id}|${f.id}|">${r.nom} — ${libelleFormat(f)}</option>`).join('');
+    o += vars.map(v => `<option value="${r.id}||${v.id}">${r.nom} — 🍂 ${v.nom}</option>`).join('');
+    return `<optgroup label="${r.nom}">${o}</optgroup>`;
+  }).join('');
+}
+
+function dateLocale(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 let toutesMP = [];
 let clientsPro = [];
 let donneesCommande = null;
@@ -200,17 +263,24 @@ let donneesLivraison = null;
     { data: mps },
     { data: clients }
   ] = await Promise.all([
-    sb.from('mapping_produits_fournisseur').select('code_article_externe, recette_id, variante_id, recettes(nom), recette_variantes(nom)').eq('actif', true),
+    chargerMappingCommandes(),
     sb.from('mapping_articles_fournisseur').select('fournisseur_nom, code_article, designation, mp_id, matieres_premieres(nom)').eq('actif', true),
     sb.from('recettes').select('id, nom, metier').eq('actif', true).order('nom'),
     sb.from('matieres_premieres').select('id, nom, categorie').order('categorie').order('nom'),
     sb.from('clients').select('id, raison_sociale').eq('is_pro', true).order('raison_sociale')
   ]);
 
+  const [{ data: fmts }, { data: vars }] = await Promise.all([
+    sb.from('recette_formats').select('id, recette_id, label, poids_g, poids_cuit_g, est_variante_speciale').order('ordre'),
+    sb.from('recette_variantes').select('id, recette_id, nom').order('ordre')
+  ]);
+  tousFormats = fmts || [];
+  toutesVariantes = vars || [];
+
   (mappingCmd || []).forEach(m => {
     mapping[m.code_article_externe] = {
-      recette_id: m.recette_id, variante_id: m.variante_id,
-      nom: m.recettes?.nom + (m.recette_variantes ? ` (${m.recette_variantes.nom})` : '')
+      recette_id: m.recette_id, format_id: m.format_id || null, variante_id: m.variante_id,
+      nom: libelleProduit(m.recette_id, m.format_id, m.variante_id, m.recettes?.nom)
     };
   });
   (mappingLiv || []).forEach(m => {
@@ -311,14 +381,14 @@ async function traiterBonCommande_upload(file) {
     document.getElementById('cmd-meta').textContent = `${articles.length} article(s)`;
     document.getElementById('cmd-badge-no').textContent = noCommande ? `Bon n°${noCommande}` : '—';
     const demain = new Date(); demain.setDate(demain.getDate()+1);
-    document.getElementById('cmd-date-retrait').value = demain.toISOString().slice(0,10);
+    document.getElementById('cmd-date-retrait').value = dateLocale(demain);
     document.getElementById('cmd-nb-lignes').textContent = `${articles.length} articles`;
 
     let nbNR = 0;
-    const optRec = toutesRecettes.map(r => `<option value="${r.id}">${r.nom}</option>`).join('');
+    const optRec = optionsAssociation();
     document.getElementById('cmd-liste-lignes').innerHTML = articles.map((a, i) => {
       const mp = mapping[a.code];
-      if (mp) return `<div class="ligne-produit reconnu">
+      if (correspondanceComplete(mp)) return `<div class="ligne-produit reconnu">
         <span class="lp-code">${a.code.slice(-4)}</span>
         <span class="lp-designation" title="${a.designation}">${a.designation}</span>
         <span class="lp-qte">${a.quantite}</span>
@@ -330,7 +400,7 @@ async function traiterBonCommande_upload(file) {
         <span class="lp-designation" title="${a.designation}">${a.designation}</span>
         <span class="lp-qte">${a.quantite}</span>
         <div class="lp-recette"><select id="assoc-cmd-${i}" onchange="memoriserCmd('${a.code}','${a.designation}',this.value)">
-          <option value="">— Associer —</option>${optRec}
+          <option value="">${mp ? '⚠️ Préciser le format — ' + mp.nom : '— Associer —'}</option>${optRec}
         </select></div>
       </div>`;
     }).join('');
@@ -348,11 +418,15 @@ async function traiterBonCommande_upload(file) {
   }
 }
 
-async function memoriserCmd(code, designation, recetteId) {
-  if (!recetteId) return;
-  const rec = toutesRecettes.find(r => r.id === recetteId);
-  await sb.from('mapping_produits_fournisseur').upsert({ code_article_externe: code, designation_externe: designation, recette_id: recetteId, client_pro_id: null, actif: true }, { onConflict: 'client_pro_id,code_article_externe' });
-  mapping[code] = { recette_id: recetteId, variante_id: null, nom: rec?.nom || designation };
+async function memoriserCmd(code, designation, valeur) {
+  if (!valeur) return;
+  const [recetteId, formatId, varianteId] = valeur.split('|').map(x => x || null);
+  const ligne = { code_article_externe: code, designation_externe: designation, recette_id: recetteId, variante_id: varianteId, client_pro_id: null, actif: true };
+  if (colonneFormatMapping) ligne.format_id = formatId;
+  else if (formatId) alert("Le format ne peut pas être mémorisé tant que la colonne format_id n'existe pas en base. Il sera quand même utilisé pour ce bon.");
+  const { error } = await sb.from('mapping_produits_fournisseur').upsert(ligne, { onConflict: 'client_pro_id,code_article_externe' });
+  if (error) alert('Erreur mémorisation : ' + error.message);
+  mapping[code] = { recette_id: recetteId, format_id: formatId, variante_id: varianteId, nom: libelleProduit(recetteId, formatId, varianteId) };
   if (donneesCommande) traiterBonCommande_upload(null); // pas idéal mais OK
 }
 
@@ -366,8 +440,8 @@ async function importerCommande() {
   const clientPro = clientsPro.find(c => clientType === 'angoulins' ? /angoulins/i.test(c.raison_sociale) : /beaulieu/i.test(c.raison_sociale));
   if (!clientPro) { alert('Client introuvable en base.'); return; }
 
-  const nonRes = articles.filter(a => !mapping[a.code]);
-  if (nonRes.length) { alert(`${nonRes.length} produit(s) non associé(s).`); return; }
+  const nonRes = articles.filter(a => !correspondanceComplete(mapping[a.code]));
+  if (nonRes.length) { alert(`${nonRes.length} produit(s) non associé(s) ou sans format.`); return; }
 
   const btn = document.getElementById('cmd-btn-importer');
   btn.disabled = true; btn.textContent = 'Enregistrement…';
@@ -380,7 +454,7 @@ async function importerCommande() {
     if (errCmd) throw errCmd;
 
     const { error: errL } = await sb.from('commande_lignes').insert(
-      articles.map(a => ({ commande_id: cmd.id, recette_id: mapping[a.code].recette_id, variante_id: mapping[a.code].variante_id || null, quantite: a.quantite }))
+      articles.map(a => ({ commande_id: cmd.id, recette_id: mapping[a.code].recette_id, format_id: mapping[a.code].format_id || null, variante_id: mapping[a.code].variante_id || null, quantite: a.quantite }))
     );
     if (errL) throw errL;
 
