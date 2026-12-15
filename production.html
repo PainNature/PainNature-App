@@ -383,6 +383,10 @@ function calculerRecette(recette) {
   const extra = {};
 
   if (formats.length > 0) {
+    // Quantités commandées sans format (ex : ancien import PDF) : poids
+    // inconnu, donc non comptées dans la pâte, mais signalées pour ne pas
+    // être perdues.
+    extra.sansFormat = getNbPieces(recette.id, null, null);
     formats.filter(f => !f.est_variante_speciale).forEach(f => {
       const n = getNbPieces(recette.id, f.id, null);
       totalPate += n * f.poids_g; totalPieces += n;
@@ -552,6 +556,10 @@ function renderCarteRecette(recette) {
       ${res.formats.length > 0 ? `
       <div class="rmeta" style="background:#fbfaf8; font-size:9px;">
         ${res.formats.map(f => `<span class="mi"><span class="mk">${f.label} </span><span class="mv">${fmt(f.poids_g)}${f.poids_cuit_g ? ' → ' + fmt(f.poids_cuit_g) : ''} g</span></span>`).join('')}
+      </div>` : ''}
+      ${res.extra.sansFormat > 0 ? `
+      <div class="rmeta" style="background:#fdecea; color:#a12a1a; font-weight:800;">
+        ⚠️ ${res.extra.sansFormat} pièce${res.extra.sansFormat > 1 ? 's' : ''} commandée${res.extra.sansFormat > 1 ? 's' : ''} sans format — à répartir dans les formats ci-dessus
       </div>` : ''}
       ${res.variantes.length > 0 ? `
       <div class="rmeta rmeta-variantes" style="background:#fbfaf8; font-size:9px;">
