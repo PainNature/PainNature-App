@@ -200,16 +200,23 @@ async function chargerMappingCommandes() {
     .select('code_article_externe, recette_id, variante_id, recettes(nom)').eq('actif', true);
 }
 
-// Libellé complet d'un format : nom + poids, avec 🏃 pour les formats
-// spéciaux (sportif), pour distinguer ex. « petit » et « grand » sportif.
+// Libellé d'un format, identique partout (Commandes, Import, Production) :
+// toujours le poids CUIT (poids de vente), précédé du nom du format s'il
+// en a un (ex : « Petit sportif (450g) », « 1kg »). Sans poids cuit en base
+// (ex : bûches « 8 parts »), seul le libellé s'affiche. Le poids éventuellement
+// écrit dans le libellé en base est ignoré pour éviter de mélanger cru et cuit.
+function libelleFormatBrut(f) {
+  if (!f) return '';
+  const poids = Math.round(Number(f.poids_cuit_g || 0)); // jamais le poids cru
+  const p = poids ? (poids % 1000 === 0 ? `${poids / 1000}kg` : `${poids}g`) : '';
+  let nom = (f.label || '').replace(/\d+([.,]\d+)?\s*(kg|g)\b/gi, '').replace(/[()\s]+$/,'').replace(/\s{2,}/g,' ').trim();
+  if (!nom && f.est_variante_speciale) nom = 'Sportif';
+  if (!nom) return p || f.label || '';
+  return p ? `${nom} (${p})` : nom;
+}
+
 function libelleFormat(f) {
-  const poids = f.poids_cuit_g || f.poids_g;
-  const label = f.label || '';
-  // On n'ajoute le poids que si le libellé n'en contient pas déjà un
-  let avecPoids = label;
-  if (!label && poids) avecPoids = `${Math.round(poids)} g`;
-  else if (poids && !/\d/.test(label)) avecPoids = `${label} · ${Math.round(poids)} g`;
-  return (f.est_variante_speciale ? '🏃 ' : '') + avecPoids;
+  return (f && f.est_variante_speciale ? '🏃 ' : '') + libelleFormatBrut(f);
 }
 
 function libelleProduit(recetteId, formatId, varianteId, nomRecette) {

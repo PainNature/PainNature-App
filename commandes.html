@@ -447,7 +447,7 @@ async function chargerCatalogueProduits() {
   toutesVariantesCatalogue = vars || [];
 
   // Labels métiers et familles
-  const labelsMetierGroupe = { B: 'Boulangerie', V: 'Viennoiserie', GV: 'Gâteaux de voyage', P: 'Pâtisserie', T: 'Traiteur' };
+  const labelsMetierGroupe = { B: 'Boulangerie', V: 'Viennoiserie', GV: 'Gâteaux de voyage', P: 'Pâtisserie' };
   const labelsFamilleGroupe = {
     baguettes: 'Baguettes',
     bles_levain: 'Blés au levain',
@@ -483,10 +483,9 @@ async function chargerCatalogueProduits() {
       (produitsCommerciaux[r.nom] = produitsCommerciaux[r.nom] || []).push(r);
       return;
     }
-    const metierLabel = labelsMetierGroupe[r.metier] || r.metier || 'Autres produits';
+    const metierLabel = labelsMetierGroupe[r.metier] || r.metier;
     // Viennoiserie : toujours regroupée sans sous-famille
-    const familleLabel = r.famille ? (labelsFamilleGroupe[r.famille] || r.famille) : null;
-    const cle = r.metier === 'V' ? 'Viennoiserie' : (familleLabel ? `${metierLabel} — ${familleLabel}` : metierLabel);
+    const cle = r.metier === 'V' ? 'Viennoiserie' : (r.famille ? `${metierLabel} — ${labelsFamilleGroupe[r.famille]}` : metierLabel);
     (groupes[cle] = groupes[cle] || []).push(r);
   });
 
@@ -514,14 +513,6 @@ async function chargerCatalogueProduits() {
     (optsProdComm ? `<optgroup label="Pâtisserie">${optsProdComm}</optgroup>` : '');
 }
 
-function libelleFormat(f) {
-  const memeRecette = tousFormatsCatalogue.filter(x => x.recette_id === f.recette_id);
-  const poids = f.poids_cuit_g ? `${Math.round(f.poids_cuit_g)}g` : null;
-  const doublon = poids && memeRecette.filter(x => x.poids_cuit_g && Math.round(x.poids_cuit_g) === Math.round(f.poids_cuit_g)).length > 1;
-  if (!poids || doublon) return f.label || (f.poids_g ? `${Math.round(f.poids_g)}g` : 'Format');
-  return poids;
-}
-
 function majOptionsFormatVariante() {
   const valeur = document.getElementById('prod-recette').value;
   const selectFV = document.getElementById('prod-format-variante');
@@ -538,11 +529,17 @@ function majOptionsFormatVariante() {
   const variantes = toutesVariantesCatalogue.filter(v => v.recette_id === recetteId);
 
   if (formats.length > 0 && variantes.length === 0) {
-    selectFV.innerHTML = formats.map(f => `<option value="format:${f.id}">${libelleFormat(f)}</option>`).join('');
+    selectFV.innerHTML = formats.map(f => {
+      const labelAffiche = libelleFormat(f);
+      return `<option value="format:${f.id}">${labelAffiche}</option>`;
+    }).join('');
     selectFV.style.display = '';
   } else if (formats.length > 0 && variantes.length > 0) {
     // Recette avec formats ET variantes (ex: Galet + Galet d'automne)
-    const optsFormats = formats.map(f => `<option value="format:${f.id}">${libelleFormat(f)}</option>`).join('');
+    const optsFormats = formats.map(f => {
+      const labelAffiche = libelleFormat(f);
+      return `<option value="format:${f.id}">${labelAffiche}</option>`;
+    }).join('');
     const optsVariantes = variantes.map(v => `<option value="variante:${v.id}">${v.nom}</option>`).join('');
     selectFV.innerHTML = optsFormats + optsVariantes;
     selectFV.style.display = '';
@@ -579,11 +576,8 @@ function ajouterLigneProduit() {
         libelle: `${nomCommercial} — ${rec?.nom || recetteId}`
       });
     });
-    document.getElementById('prod-recette').value = '';
-    document.getElementById('prod-format-variante').innerHTML = '';
-    document.getElementById('prod-format-variante').style.display = 'none';
+    renderLignesProduits();
     document.getElementById('prod-quantite').value = '';
-    renderLignesProduitsAjoutees();
     return;
   }
 
@@ -626,6 +620,21 @@ function classeLieuPill(nomLieu) {
   if (nomLieu === 'Marché') return 'lieu-marche';
   if (nomLieu === 'Livraison') return 'lieu-livraison';
   return 'lieu-boutique';
+}
+
+// Libellé d'un format, identique partout (Commandes, Import, Production) :
+// toujours le poids CUIT (poids de vente), précédé du nom du format s'il
+// en a un (ex : « Petit sportif (450g) », « 1kg »). Sans poids cuit en base
+// (ex : bûches « 8 parts »), seul le libellé s'affiche. Le poids éventuellement
+// écrit dans le libellé en base est ignoré pour éviter de mélanger cru et cuit.
+function libelleFormat(f) {
+  if (!f) return '';
+  const poids = Math.round(Number(f.poids_cuit_g || 0)); // jamais le poids cru
+  const p = poids ? (poids % 1000 === 0 ? `${poids / 1000}kg` : `${poids}g`) : '';
+  let nom = (f.label || '').replace(/\d+([.,]\d+)?\s*(kg|g)\b/gi, '').replace(/[()\s]+$/,'').replace(/\s{2,}/g,' ').trim();
+  if (!nom && f.est_variante_speciale) nom = 'Sportif';
+  if (!nom) return p || f.label || '';
+  return p ? `${nom} (${p})` : nom;
 }
 
 function dateAujourdhui() {
@@ -835,7 +844,7 @@ async function chargerLignesPourCommandes(commandeIds) {
   if (commandeIds.length === 0) return {};
   const { data } = await sb
     .from('commande_lignes')
-    .select('commande_id, quantite, quantite_g, recette_id, format_id, variante_id, recettes(nom), recette_formats(label, poids_cuit_g), recette_variantes(nom)')
+    .select('commande_id, quantite, quantite_g, recette_id, format_id, variante_id, recettes(nom), recette_formats(label, poids_g, poids_cuit_g, est_variante_speciale), recette_variantes(nom)')
     .in('commande_id', commandeIds);
 
   const parCommande = {};
@@ -843,7 +852,7 @@ async function chargerLignesPourCommandes(commandeIds) {
     if (!parCommande[l.commande_id]) parCommande[l.commande_id] = [];
     let libelle = l.recettes?.nom || '?';
     if (l.recette_formats) {
-      const poids = l.recette_formats.poids_cuit_g ? Math.round(l.recette_formats.poids_cuit_g) + 'g' : l.recette_formats.label;
+      const poids = libelleFormat(l.recette_formats);
       libelle += ` (${poids})`;
     } else if (l.recette_variantes) {
       libelle += ` (${l.recette_variantes.nom})`;
@@ -957,7 +966,7 @@ function construireLibelleLigne(recetteId, formatId, varianteId, quantite, quant
   let labelFV = '';
   if (formatId) {
     const f = tousFormatsCatalogue.find(f => f.id === formatId);
-    labelFV = ' — ' + (f ? libelleFormat(f) : '');
+    labelFV = ' — ' + libelleFormat(f);
   } else if (varianteId) {
     labelFV = ' — ' + (toutesVariantesCatalogue.find(v => v.id === varianteId)?.nom || '');
   }
@@ -1517,7 +1526,7 @@ function mettreAJourSelectFV() {
   let opts = '';
   if (formats.length > 0) {
     opts += formats.map(f => {
-      const label = f.poids_cuit_g ? `${Math.round(f.poids_cuit_g)}g` : f.label;
+      const label = libelleFormat(f);
       return `<option value="format:${f.id}">${label}</option>`;
     }).join('');
   }
@@ -1540,7 +1549,7 @@ function confirmerAjoutProduit() {
   if (fvVal.startsWith('format:')) {
     formatId = fvVal.replace('format:', '');
     const fmt = formatsDisponibles.find(f => f.id === formatId);
-    libelleSuffix = fmt ? ` (${fmt.poids_cuit_g ? Math.round(fmt.poids_cuit_g) + 'g' : fmt.label})` : '';
+    libelleSuffix = fmt ? ` (${libelleFormat(fmt)})` : '';
   } else if (fvVal.startsWith('variante:')) {
     varianteId = fvVal.replace('variante:', '');
     const vari = variantesDisponibles.find(v => v.id === varianteId);
