@@ -617,8 +617,9 @@ function renderLignesProduitsAjoutees() {
 }
 
 function classeLieuPill(nomLieu) {
-  if (nomLieu === 'Marché') return 'lieu-marche';
-  if (nomLieu === 'Livraison') return 'lieu-livraison';
+  // Tous les marchés (Rivedoux, Port Neuf, La Pallice…) en vert
+  if (/^march/i.test(nomLieu || '')) return 'lieu-marche';
+  if (/^livraison/i.test(nomLieu || '')) return 'lieu-livraison';
   return 'lieu-boutique';
 }
 
@@ -751,8 +752,17 @@ function changerJour(delta) {
 }
 
 async function chargerLieux() {
-  const { data, error } = await sb.from('lieux_retrait').select('*').eq('actif', true);
+  const { data, error } = await sb.from('lieux_retrait').select('*').eq('actif', true).order('nom');
   if (!error) {
+    // Ordre d'affichage voulu : Boutique, Rivedoux, Port Neuf, La Pallice,
+    // (autres lieux éventuels), puis Livraison professionnelle en dernier.
+    const ordreLieux = [/boutique/i, /rivedoux/i, /port neuf/i, /pallice/i];
+    const rangLieu = nom => {
+      if (/^livraison/i.test(nom)) return 99;
+      const i = ordreLieux.findIndex(re => re.test(nom));
+      return i === -1 ? 50 : i;
+    };
+    data.sort((a, b) => (rangLieu(a.nom) - rangLieu(b.nom)) || a.nom.localeCompare(b.nom, 'fr'));
     lieuxRetrait = data;
     const select = document.getElementById('cmd-lieu');
     select.innerHTML = '<option value="">—</option>' + data.map(l => `<option value="${l.id}">${l.nom}</option>`).join('');
