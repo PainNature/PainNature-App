@@ -398,6 +398,7 @@ main{max-width:920px; margin:1.2rem auto 3rem; padding:0 1.2rem;}
     </form>
     <div class="modale-actions">
       <button class="btn btn-ghost" onclick="fermerModaleCommande()">Annuler</button>
+      <button class="btn btn-ghost" id="btn-dupliquer-commande" style="display:none;" onclick="dupliquerCommandeOuverte()">📄 Dupliquer</button>
       <button class="btn btn-primary" id="btn-confirmer-commande" onclick="confirmerCommande()">Enregistrer</button>
     </div>
   </div>
@@ -919,6 +920,7 @@ async function chargerCommandesJour() {
       </div>
       <div class="commande-actions">
         <button class="btn-icon" title="Modifier" onclick="ouvrirModaleEditionCommande('${c.id}')">✏️</button>
+        <button class="btn-icon" title="Dupliquer" onclick="ouvrirModaleEditionCommande('${c.id}', true)">📄</button>
         <button class="btn-icon" title="Supprimer" onclick="supprimerCommande('${c.id}')">🗑️</button>
       </div>
     </div>
@@ -961,6 +963,7 @@ async function chargerCommandesJourPro() {
       </div>
       <div class="commande-actions">
         <button class="btn-icon" title="Modifier" onclick="ouvrirModaleEditionCommande('${c.id}')">✏️</button>
+        <button class="btn-icon" title="Dupliquer" onclick="ouvrirModaleEditionCommande('${c.id}', true)">📄</button>
         <button class="btn-icon" title="Supprimer" onclick="supprimerCommande('${c.id}')">🗑️</button>
       </div>
     </div>
@@ -970,6 +973,10 @@ async function chargerCommandesJourPro() {
 let typeCommandeCourant = 'particulier';
 let commandeEnEditionId = null;
 let commandeEnEditionClientId = null;
+// Duplication : commande d'origine (pour le bouton de la modale) et client
+// particulier d'origine, réutilisé tel quel si ses coordonnées ne changent pas
+let commandeOuverteId = null;
+let clientDupliqueParticulier = null;
 
 function construireLibelleLigne(recetteId, formatId, varianteId, quantite, quantiteG) {
   const recette = toutesRecettesCatalogue.find(r => r.id === recetteId);
@@ -984,7 +991,14 @@ function construireLibelleLigne(recetteId, formatId, varianteId, quantite, quant
   return `${recette?.nom || '?'}${labelFV} — ${qte}`;
 }
 
-async function ouvrirModaleEditionCommande(commandeId) {
+// Duplication depuis la modale de modification déjà ouverte
+function dupliquerCommandeOuverte() {
+  if (commandeOuverteId) ouvrirModaleEditionCommande(commandeOuverteId, true);
+}
+
+// dupliquer = true : pré-remplit une NOUVELLE commande avec le client, le lieu,
+// l'heure et les produits de celle-ci. Tout reste modifiable ; la date est à choisir.
+async function ouvrirModaleEditionCommande(commandeId, dupliquer = false) {
   const { data: cmd, error } = await sb
     .from('commandes')
     .select('*, clients(*)')
@@ -994,13 +1008,17 @@ async function ouvrirModaleEditionCommande(commandeId) {
 
   const estPro = cmd.clients?.is_pro || false;
   typeCommandeCourant = estPro ? 'pro' : 'particulier';
-  commandeEnEditionId = commandeId;
-  commandeEnEditionClientId = cmd.client_id;
+  commandeOuverteId = commandeId;
+  commandeEnEditionId = dupliquer ? null : commandeId;
+  commandeEnEditionClientId = dupliquer ? null : cmd.client_id;
+  clientDupliqueParticulier = (dupliquer && !estPro) ? {
+    id: cmd.client_id, nom: cmd.clients?.nom || '', prenom: cmd.clients?.prenom || '', tel: cmd.clients?.telephone || ''
+  } : null;
 
   document.getElementById('erreur-commande').classList.remove('visible');
   document.getElementById('champs-particulier').style.display = estPro ? 'none' : '';
   document.getElementById('champs-pro').style.display = estPro ? '' : 'none';
-  document.getElementById('titre-modale-commande').textContent = 'Modifier la commande';
+  document.getElementById('titre-modale-commande').textContent = dupliquer ? '📄 Dupliquer la commande' : 'Modifier la commande';
 
   if (estPro) {
     document.getElementById('cmd-client-pro').value = cmd.client_id;
@@ -1010,12 +1028,16 @@ async function ouvrirModaleEditionCommande(commandeId) {
     document.getElementById('cmd-tel').value = cmd.clients?.telephone || '';
   }
 
-  document.getElementById('cmd-date').value = cmd.date_retrait;
+  // En duplication, la date est laissée vide pour obliger à en choisir une
+  document.getElementById('cmd-date').value = dupliquer ? '' : cmd.date_retrait;
   document.getElementById('cmd-heure').value = cmd.heure_retrait ? cmd.heure_retrait.slice(0,5) : '';
   document.getElementById('cmd-lieu').value = cmd.lieu_retrait_id || '';
   document.getElementById('cmd-pris-par').value = cmd.pris_par || profilCourant?.id || '';
   document.getElementById('cmd-contenu').value = cmd.contenu || '';
-  document.getElementById('cmd-statut').value = cmd.statut;
+  document.getElementById('cmd-statut').value = dupliquer ? 'todo' : cmd.statut;
+  document.getElementById('cmd-recurrente').checked = false;
+  document.getElementById('bloc-recurrence').style.display = 'none';
+  document.getElementById('bloc-jours-hebdo').style.display = 'none';
 
   const { data: lignesRaw } = await sb.from('commande_lignes').select('*').eq('commande_id', commandeId);
   lignesProduitsCourantes = (lignesRaw || []).map(l => ({
@@ -1026,8 +1048,20 @@ async function ouvrirModaleEditionCommande(commandeId) {
   renderLignesProduitsAjoutees();
 
   document.getElementById('prod-format-variante').style.display = 'none';
-  document.getElementById('btn-confirmer-commande').textContent = 'Enregistrer les modifications';
+  document.getElementById('btn-confirmer-commande').textContent = dupliquer ? 'Créer la copie' : 'Enregistrer les modifications';
+  document.getElementById('btn-dupliquer-commande').style.display = dupliquer ? 'none' : '';
   document.getElementById('overlay-commande').classList.add('visible');
+  if (dupliquer) {
+    const champDate = document.getElementById('cmd-date');
+    champDate.focus();
+    erreurDuplication();
+  }
+}
+
+function erreurDuplication() {
+  const e = document.getElementById('erreur-commande');
+  e.textContent = 'Copie : choisis la nouvelle date, puis vérifie le client, le lieu, l\'heure et les produits.';
+  e.classList.add('visible');
 }
 
 // ─── RÉCURRENCE ───────────────────────────────────────────────────────────────
@@ -1133,6 +1167,9 @@ function ouvrirModaleCommande(type) {
   document.getElementById('champs-pro').style.display = type === 'pro' ? '' : 'none';
   document.getElementById('titre-modale-commande').textContent = type === 'pro' ? 'Nouvelle commande pro' : 'Nouvelle commande';
   document.getElementById('btn-confirmer-commande').textContent = 'Enregistrer';
+  document.getElementById('btn-dupliquer-commande').style.display = 'none';
+  commandeOuverteId = null;
+  clientDupliqueParticulier = null;
   lignesProduitsCourantes = [];
   renderLignesProduitsAjoutees();
   document.getElementById('prod-format-variante').style.display = 'none';
@@ -1142,6 +1179,8 @@ function fermerModaleCommande() {
   document.getElementById('overlay-commande').classList.remove('visible');
   commandeEnEditionId = null;
   commandeEnEditionClientId = null;
+  commandeOuverteId = null;
+  clientDupliqueParticulier = null;
 }
 
 async function confirmerCommande() {
@@ -1156,9 +1195,6 @@ async function confirmerCommande() {
   const heureRetrait = document.getElementById('cmd-heure').value || null;
   const prisParId = document.getElementById('cmd-pris-par').value || null;
   const estRecurrente = !commandeEnEditionId && document.getElementById('cmd-recurrente').checked;
-  // DEBUG temporaire
-  document.getElementById('erreur-commande').textContent = `DEBUG: estRec=${estRecurrente}, cmdEditionId=${commandeEnEditionId}, recChecked=${document.getElementById('cmd-recurrente').checked}`;
-  document.getElementById('erreur-commande').classList.add('visible');
 
   if (!estRecurrente && !dateRetrait) {
     erreur.textContent = 'La date de retrait est obligatoire.';
@@ -1184,6 +1220,11 @@ async function confirmerCommande() {
           .update({ nom, prenom, telephone: tel }).eq('id', commandeEnEditionClientId);
         if (errMajClient) throw errMajClient;
         clientId = commandeEnEditionClientId;
+      } else if (clientDupliqueParticulier
+                 && clientDupliqueParticulier.nom === nom
+                 && clientDupliqueParticulier.prenom === prenom
+                 && clientDupliqueParticulier.tel === tel) {
+        clientId = clientDupliqueParticulier.id;
       } else {
         const { data: client, error: errClient } = await sb.from('clients')
           .insert({ nom, prenom, telephone: tel, is_pro: false }).select().single();
