@@ -527,6 +527,8 @@ function renderCarteRecette(recette) {
     res.extra.variantes.forEach(ev => {
       const baseParPiece = ev.v.poids_piece_g / (1 + (ev.v.ratio_ajout_pct || 0) / 100);
       const ajoutParPiece = ev.v.poids_piece_g - baseParPiece;
+      // Pas de ligne d'ajout pour une variante sans garniture (ex : couronnes)
+      if (!(ajoutParPiece > 0)) return;
       lignesHtml += `<tr class="row-cran"><td class="td-name">🍒 ${ev.v.nom} ×${ev.qty}</td><td class="td-base">${fmt(ajoutParPiece)}</td><td class="td-jour"><strong>${fmt(ev.ajoutTotal)}</strong></td></tr>`;
     });
   }
